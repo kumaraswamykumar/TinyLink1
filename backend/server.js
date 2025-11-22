@@ -3,20 +3,24 @@ import cors from "cors";
 import bodyParser from "body-parser";
 import dotenv from "dotenv";
 import { Pool } from "pg";
+import path from "path";
+import { fileURLToPath } from "url";
 
 dotenv.config();
 
 const app = express();
 const PORT = process.env.PORT || 5000;
 
+// Postgres connection
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
 });
 
+// Middleware
 app.use(cors());
 app.use(bodyParser.json());
 
-// Example routes
+// API routes
 app.get("/api/links", async (req, res) => {
   try {
     const result = await pool.query("SELECT * FROM links");
@@ -36,6 +40,16 @@ app.post("/api/links", async (req, res) => {
   }
 });
 
+// Serve React frontend build
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+app.use(express.static(path.join(__dirname, "../frontend/build")));
+
+app.get("*", (req, res) => {
+  res.sendFile(path.join(__dirname, "../frontend/build", "index.html"));
+});
+
+// Start server
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
