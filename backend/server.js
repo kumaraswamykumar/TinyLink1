@@ -1,55 +1,72 @@
 import express from "express";
 import cors from "cors";
-import bodyParser from "body-parser";
 import dotenv from "dotenv";
-import { Pool } from "pg";
 import path from "path";
 import { fileURLToPath } from "url";
+import db from "./db.js";
 
 dotenv.config();
 
 const app = express();
-const PORT = process.env.PORT || 5000;
-
-// Postgres connection
-const pool = new Pool({
-  connectionString: process.env.DATABASE_URL,
-});
-
-// Middleware
 app.use(cors());
-app.use(bodyParser.json());
+app.use(express.json());
 
-// API routes
-app.get("/api/links", async (req, res) => {
-  try {
-    const result = await pool.query("SELECT * FROM links");
-    res.json(result.rows);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-app.post("/api/links", async (req, res) => {
-  const { url, code } = req.body;
-  try {
-    await pool.query("INSERT INTO links(url, code) VALUES($1, $2)", [url, code]);
-    res.json({ message: "Link added" });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
-
-// Serve React frontend build
+// Fix dirname for ES modules
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-app.use(express.static(path.join(__dirname, "../frontend/build")));
 
-app.get("*", (req, res) => {
-  res.sendFile(path.join(__dirname, "../frontend/build", "index.html"));
+// PORT
+const PORT = process.env.PORT || 5000;
+
+// ------------------ API ROUTES ------------------
+app.post("/api/shorten", (req, res) => {
+  const { longUrl } = req.body;
+
+  if (!longUrl) {
+    return res.status(400).json({ error: "URL is required" });
+  }
+
+  const shortCode = Math.random().toString(36).substring(2, 8);
+
+  db.run(
+    "INSERT INTO links (code, url, clicks) VALUES (?, ?, 0)",
+    [shortCode, longUrl],
+    function (err) {
+      if (err) return res.status(500).json({ error: "DB Error" });
+
+      res.json({
+        shortUrl: `${process.env.BASE_URL}/${shortCode}`,
+      });
+    }
+  );
 });
 
-// Start server
+app.get("/:code", (req, res) => {
+  const code = req.params.code;
+
+  db.get("SELECT url, clicks FROM links WHERE code = ?", [code], (err, row) => {
+    if (err || !row) return res.status(404).send("URL not found");
+
+    db.run("UPDATE links SET clicks = ? WHERE code = ?", [
+      row.clicks + 1,
+      code,
+    ]);
+
+    res.redirect(row.url);
+  });
+});
+
+// ------------------ SERVE FRONTEND ------------------
+const frontendDir = path.join(__dirname, "../frontend/build");
+
+app.use(express.static(frontendDir));
+
+// FIX: Express 5 fallback route (regex)
+app.get(/.*/, (req, res) => {
+  res.sendFile(path.join(frontendDir, "index.html"));
+});
+
+// ------------------ START SERVER ------------------
 app.listen(PORT, () => {
   console.log(`Server running on port ${PORT}`);
 });
